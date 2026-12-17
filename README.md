@@ -1,6 +1,24 @@
+## 🚨 仅供学习用途（For Learning Purposes Only）🚨
+
+> **本项目仅供个人学习、协议研究与离线测试使用，禁止用于实盘交易、自动化下单与商业用途。不构成投资建议，使用风险自担；与同花顺及任何券商无关，非官方客户端。阅读下方与文末「免责声明」后方可使用；如不同意，请勿使用本项目。**
+
+---
+
 # ths-trade-client
 
-[![CI](https://github.com/lzy1102/ths_rea/actions/workflows/ci.yml/badge.svg)](https://github.com/lzy1102/ths_rea/actions/workflows/ci.yml) [![Release](https://github.com/lzy1102/ths_rea/actions/workflows/release.yml/badge.svg)](https://github.com/lzy1102/ths_rea/actions/workflows/release.yml) [![PyPI](https://img.shields.io/pypi/v/ths-trade-client.svg)](https://pypi.org/project/ths-trade-client/)
+[![CI](https://github.com/lzy1102/ths_rea/actions/workflows/ci.yml/badge.svg)](https://github.com/lzy1102/ths_rea/actions/workflows/ci.yml) [![Release](https://github.com/lzy1102/ths_rea/actions/workflows/release.yml/badge.svg)](https://github.com/lzy1102/ths_rea/actions/workflows/release.yml) [![PyPI](https://img.shields.io/pypi/v/ths-trade-client.svg)](https://pypi.org/project/ths-trade-client/) ![仅供学习用途](https://img.shields.io/badge/%E4%BB%85%E4%BE%9B%E5%AD%A6%E4%B9%A0%E7%94%A8%E9%80%94-For_Learning_Purposes_Only-red)
+
+> ## ⚠️ 仅供学习用途 — 使用前必读（For Learning Purposes Only）
+>
+> **本项目仅供个人学习、协议研究与离线测试使用。**
+>
+> - **禁止用于实盘交易、自动化下单、商业用途，或任何需要资质、授权与合规审批的场景。**
+> - 本项目**不构成任何投资建议**，不保证协议可用性、正确性与持续可用性（可能随客户端/柜台版本更新失效）。
+> - `buy_market()` / `sell_market()` / `limit_order()` 等接口发出的是**真实委托指令**，可能真实占用资金、成交并产生亏损；后果由使用者自行承担。
+> - 使用者须自行评估并承担资金损失、账户限制/封禁、合规与法律风险（包括但不限于违反相关服务条款）；作者不对任何直接或间接损失负责。
+> - 本项目与同花顺（xiadan）、任何证券公司**无关、非官方客户端**，不代表其立场。
+>
+> **下载、复制或使用即视为已阅读并同意上述声明；如不同意，请勿使用本项目。**
 
 同花顺柜台交易协议的**纯 Python 客户端**：登录 → 启动序列 → 预检 → 查询 →
 **沪/深 × 买/卖 × 市价/限价（8 种委托组合）**，全链路在实盘服务器上验证通过。
@@ -11,8 +29,8 @@
 - 附带**字段提取工具**：别人一条命令即可生成自己的配置（账号/股东号/设备指纹/站点列表）
 
 > ⚠️ **风险提示**：`buy_market()` / `sell_market()` / `limit_order()` 是**真实委托指令**，会真实占用资金/成交。
-> 仅供个人学习与自有账户自动化使用，请自行评估合规与资金风险。协议实现自同花顺 Windows
-> 客户端（xiadan.exe）逆向，随客户端版本更新可能失效。
+> 本项目**仅供学习、研究与离线测试**，禁止用于实盘交易、自动化下单与商业用途（详见页首声明与文末「免责声明」）。
+> 协议实现自同花顺 Windows 客户端（xiadan.exe）逆向，随客户端版本更新可能失效；使用风险与合规责任由使用者自行承担。
 
 ---
 
@@ -36,6 +54,7 @@
 16. [常见问题 FAQ](#常见问题-faq)
 17. [服务端常见应答对照](#服务端常见应答对照)
 18. [包结构与开发](#包结构与开发)
+19. [免责声明（仅供学习用途）](#免责声明仅供学习用途)
 
 ---
 
@@ -750,6 +769,20 @@ python tools/audit_artifacts.py dist/        # 构建产物（含内嵌 README �
 处理规范、敏感信息分类、历史重写操作手册见 **[docs/开源与安全.md](docs/开源与安全.md)**。
 
 发现敏感信息请勿公开讨论，直接提 Issue（不要贴原文）。
+
+---
+
+## 免责声明（仅供学习用途）
+
+**本项目仅供个人学习、协议研究与离线测试使用。**
+
+- 禁止将本项目用于实盘交易、自动化下单、商业用途，或任何需要资质、授权与合规审批的场景；
+- 本项目不构成投资建议，不保证协议可用性、正确性与持续可用性，且可能随客户端/柜台版本更新失效；
+- 本项目中的下单类接口发出的是真实委托指令，可能真实占用资金、成交并产生亏损，后果由使用者自行承担；
+- 使用者须自行评估并承担资金损失、账户限制/封禁、合规与法律风险（包括但不限于违反相关服务条款），作者不对任何直接或间接损失负责；
+- 本项目与同花顺（xiadan）、任何证券公司无关，为非官方的逆向研究实现，不代表其立场。
+
+下载、复制或使用本项目即视为已阅读并同意上述声明；如不同意，请勿使用本项目。
 
 ---
 

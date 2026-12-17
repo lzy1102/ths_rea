@@ -160,6 +160,7 @@ market_options() -> dict              # 柜台支持的委托类型
  'columns': ['序号','参考成本',...],   # 列名表(GBK)
  'rows':    ['沪A股','可用',...],     # 行标签
  'fields':  [(0x2836,0,8), ...],   # hd1.0 二进制字段 [(tag,a,b)]
+ 'field_ids': [2141, 2102, ...],   # tag 低12位解出的字段 ID (候选名见 parse.FIELD_ID_NAMES, 待有数据样本验证语义)
  'count':   19,                   # 记录区字段数
  'stats':   {'SX':'2.0','T_WJR':..., ...},
  'plaintext': b'...', 'text': '...', 'labels': [...], 'from_cache': False}
@@ -214,7 +215,7 @@ TM.WIRE_CMD                                           # 命令号表
 ```python
 from ths_client import parse as P
 
-P.parse_hd10(pt) -> {'len_a','len_b','count','fields','marker','columns','rows','stats','text'}
+P.parse_hd10(pt) -> {'len_a','len_b','count','fields','field_ids','field_types','marker','columns','rows','stats','text'}
 P.parse_stats(text) -> dict          # SX=2.0&SXL=... 统计
 P.gbk_runs(pt, min_chars=2) -> list  # GBK 文本串
 ```

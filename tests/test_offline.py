@@ -154,6 +154,11 @@ def test_response_parse():
     pt = fx('s2c_funds_1006.bin')
     d = P.parse_hd10(pt)
     assert d['count'] and len(d['fields']) > 20
+    # tag 低12位=字段ID (与 thsapi 文档字段表交叉核对, 详见 docs/借鉴核对与登录改造方案.md)
+    assert d['field_ids'][:4] == [2141, 2102, 2103, 2109]
+    assert 2102 in d['field_ids'] and 2135 in d['field_ids'] and 2167 in d['field_ids']
+    assert len(d['field_ids']) == len(d['fields']) == len(d['field_types'])
+    assert P.FIELD_ID_NAMES[2102] == 'SYMBOL' and P.FIELD_ID_NAMES[2135] == 'ORDER_ID'
     assert '市场名称' in d['columns']
     assert d['stats'].get('SX') == '2.0'
     # 列名/行标签均可读

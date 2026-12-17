@@ -501,6 +501,8 @@ class TradeClient:
         r['columns'] = d['columns'] or _gbk_runs(r['plaintext'])
         r['rows'] = d['rows']
         r['fields'] = d['fields']
+        r['field_ids'] = d['field_ids']
+        r['field_types'] = d['field_types']
         r['count'] = d['count']
         r['stats'] = d['stats']
         r['illegal_software'] = bool(r.get('illegal_software') or

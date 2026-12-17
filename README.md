@@ -804,7 +804,7 @@ python -m pip wheel . -w dist --no-deps
 
 协议逆向记录与工程文档：
 [docs/API.md](docs/API.md)（API 参考）· [docs/CHANGELOG.md](docs/CHANGELOG.md)（版本演进）·
-[docs/下单逆向进展-3.md](docs/下单逆向进展-3.md)（协议细节）· [docs/工作计划.md](docs/工作计划.md)。
+[docs/下单逆向进展-3.md](docs/下单逆向进展-3.md)（协议细节）· [docs/借鉴核对与登录改造方案.md](docs/借鉴核对与登录改造方案.md)（同类开源仓库离线核对）· [docs/工作计划.md](docs/工作计划.md)。
 
 ---
 

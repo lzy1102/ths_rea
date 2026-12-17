@@ -14,6 +14,17 @@ import struct
 MAGIC = b'hd1.0'
 STATS_RE = re.compile(r'SX=[0-9.]+&SXL=\d+(?:&[A-Z_0-9]+=[^&\x00\n]*)+&?')
 
+# hd1.0 描述符 tag 的低 12 位为字段 ID (高 4 位为类型位, 实测 2/3/5):
+# 离线核对 (docs/借鉴核对与登录改造方案.md): 资金样本 28 个 tag 的低12位
+# 全部落在 2102~2201, 且 2102/2103/2106/2112/2128/2135/2167 与第三方
+# thsapi 文档给出的字段 ID+含义逐一吻合. 下表为该文档的候选名,
+# 字段的数值语义仍待有资金/持仓账户样本验证, 不得直接当已证事实使用.
+FIELD_ID_NAMES = {
+    2102: 'SYMBOL', 2103: 'NAME', 2106: 'SHAREHOLDER', 2107: 'SHAREHOLDER_NAME',
+    2112: 'FUND_BALANCE', 2116: 'AVAILABLE_CASH', 2127: 'PRICE', 2128: 'QUANTITY',
+    2135: 'ORDER_ID', 2137: 'BANK_CODE', 2167: 'MARKET', 2185: 'BANK_ACCOUNT',
+}
+
 
 def gbk_runs(pt: bytes, min_chars: int = 2) -> list:
     """提取明文中的 GBK 文本串 (列名表 / 行标签等)。"""
@@ -40,9 +51,11 @@ def parse_stats(text: str) -> dict:
 
 
 def parse_hd10(pt: bytes) -> dict:
-    """解析 hd1.0 记录区: 返回 {len_a, len_b, count, fields, columns, rows, stats}。
+    """解析 hd1.0 记录区: 返回 {len_a, len_b, count, fields, field_ids, field_types, columns, rows, stats}。
 
     - fields: [(tag, a, b), ...] —— 4字节字段原始值 (数值语义待有数据样本确认)
+    - field_ids: tag 低12位解出的字段 ID (候选名见 FIELD_ID_NAMES)
+    - field_types: tag 高4位类型位 (实测 2/3/5, 语义未确认)
     - columns: 列名表 (GBK)
     - rows: 行标签 (如 ['沪A股','本币','可用','可取','冻结市值','市值'])
     - stats: 会话统计 dict
@@ -50,6 +63,7 @@ def parse_hd10(pt: bytes) -> dict:
     (同一 tag 值变化的即为该字段)。
     """
     out = {'len_a': None, 'len_b': None, 'count': None, 'fields': [],
+           'field_ids': [], 'field_types': [],
            'marker': None, 'columns': [], 'rows': [], 'stats': {}, 'text': ''}
     try:
         out['text'] = pt.decode('gbk', 'replace')
@@ -79,6 +93,8 @@ def parse_hd10(pt: bytes) -> dict:
             pass
         fields.append((tag, a, b))
     out['fields'] = fields
+    out['field_ids'] = [t & 0x0FFF for t, _a, _b in fields]
+    out['field_types'] = [t >> 12 for t, _a, _b in fields]
 
     # 列名表 = 尾部连续的短 GBK 串 (>=2字), 行标签 = 记录区之后的标签串
     tail = pt[ent + len(fields) * 4:]

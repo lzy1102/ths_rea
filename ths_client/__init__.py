@@ -35,5 +35,7 @@ __version__ = "0.13.1"
 
 from . import machine  # noqa: E402
 from .client import TradeClient, load_profile, parse_kv  # noqa: E402
+from .client import IllegalSoftwareError, QueryRateLimited  # noqa: E402
 
-__all__ = ['TradeClient', 'load_profile', 'parse_kv', 'machine', '__version__']
+__all__ = ['TradeClient', 'load_profile', 'parse_kv', 'machine', '__version__',
+           'IllegalSoftwareError', 'QueryRateLimited']

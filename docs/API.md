@@ -28,6 +28,8 @@ TradeClient(zjzh, *, gdzh_sh=None, gdzh_sz=None, name='某某某',
             heartbeat=30.0,          # 心跳间隔秒, 0=关闭
             push_handling=True,      # 启动读线程做应答/推送分流
             auto_reconnect=True,     # 断线自动重连并重试
+            max_consecutive_queries=7,   # 连续查询帧上限(0=关闭本地限流; 某些券商>7次回"非法软件")
+            query_burst_reset=10.0,      # 查询间隔>该秒数清零连续计数(0=不按时间清零)
             host=..., port=8002, timeout=20.0,
             hosts=[...],             # 站点列表(故障切换)
             machine_info=None)       # 设备指纹(缺省自采集)
@@ -233,6 +235,7 @@ P.gbk_runs(pt, min_chars=2) -> list  # GBK 文本串
 | `无效请求` | 报文不被该上下文接受 |
 | `转发错误[88005]` | 柜台日终清算/维护 |
 | `客户端确认时间过短` | 连续下单过快 |
+| `非法软件` | 某些券商连续发送查询帧 >7 次触发风控；本地默认上限 7 次抛 `QueryRateLimited`（不发送第 8 帧），柜台已回该文本则抛 `IllegalSoftwareError` 并锁定查询至重新登录 |
 
 ---
 
@@ -242,7 +245,7 @@ P.gbk_runs(pt, min_chars=2) -> list  # GBK 文本串
 ths-capture-profile [--out local_profile.json] [--timeout 180]   # 抓配置(券商无关)
 ths-capture-orders [--out captures/x] [--timeout 600]           # 抓报文+自动扫IV解密
 python -m ths_client.capture_profile|capture_orders              # 等价模块调用
-python tests/test_offline.py                                    # 离线回归(15项)
+python tests/test_offline.py                                    # 离线回归(16项)
 python tools/keysniff.py --timeout 120                          # 嗅探各连接 DES IV
 ```
 
@@ -256,3 +259,4 @@ python tools/keysniff.py --timeout 120                          # 嗅探各连�
 - **行情推送**：走 `xiadan-plus` 通道（base64 JSON），不在交易协议内
 - **限价单未实盘成交验证**（协议层已到达柜台校验并被受理）
 - 模拟盘（trade.10jqka.com.cn）除登录外协议不兼容
+- **连续查询帧风控**：某些券商连续查询帧 >7 次回「非法软件」；本地默认上限 7 次（间隔超时/插入非查询帧清零），柜台判定窗口未确证，`max_consecutive_queries=0` 可关本地上限（锁定仍生效）

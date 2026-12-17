@@ -249,6 +249,75 @@ def test_parse_quote():
     assert q2['last'] is None, '越界时不应猜值'
 
 
+def test_query_burst_guard():
+    """连续查询帧上限 + "非法软件"锁定 (假 _send_recv, 不触网、不向柜台发帧)。"""
+    import time as _time
+    from ths_client.client import (IllegalSoftwareError, QueryRateLimited,
+                                   TradeClient)
+    cli = TradeClient(zjzh='12345678', gdzh_sh='A123456789',
+                      gdzh_sz='0123456789', name='某某某')
+    sent = []
+
+    def fake_send_recv(wire, pt, accept_push=None, is_query=False):
+        sent.append((wire, is_query))
+        return {'type': 0x10, 'plaintext': b'ok', 'text': 'ok',
+                'illegal_software': False}
+
+    cli._send_recv = fake_send_recv
+    for _ in range(7):
+        cli._send_query(b'pt', b'\x01\x26')
+    assert len(sent) == 7
+    try:
+        cli._send_query(b'pt', b'\x01\x26')
+        raise AssertionError('第 8 个连续查询帧应被本地拦截')
+    except QueryRateLimited:
+        pass
+    assert len(sent) == 7, '限流帧不应发送'
+
+    # 两次查询间隔超时 (默认 10s) 后计数清零
+    cli._query_last_at = _time.monotonic() - 999
+    cli._send_query(b'pt', b'\x01\x26')
+    assert len(sent) == 8
+
+    # 插入非查询帧 (真实 _send_recv, 桩 conn) 后计数清零
+    delattr(cli, '_send_recv')
+    cli.conn.send_msg = lambda *a, **k: {}
+    cli.conn.recv_msg = lambda accept_push=None: {
+        'type': 0x10, 'plaintext': b'ok', 'via_push': False}
+    cli.info = {'iv': bytes(8), 'sess': bytes(4)}
+    cli._send_recv(b'\x01\x24', b'pt')
+    assert cli._query_burst_count == 0
+
+    # 柜台回"非法软件"后抛 IllegalSoftwareError 且本会话锁定 (不再发送)
+    def illegal_send_recv(wire, pt, accept_push=None, is_query=False):
+        sent.append((wire, is_query))
+        return {'type': 0x10, 'plaintext': '非法软件'.encode('gbk'),
+                'text': '非法软件', 'illegal_software': True}
+
+    cli._send_recv = illegal_send_recv
+    before = len(sent)
+    for _ in range(2):
+        try:
+            cli._send_query(b'pt', b'\x01\x26')
+            raise AssertionError('应抛 IllegalSoftwareError')
+        except IllegalSoftwareError:
+            pass
+    assert len(sent) == before + 1, '锁定后不得再向柜台发送查询帧'
+
+    # request() 不对限流/锁定自动重连重试
+    def bad_reconnect():
+        raise AssertionError('不应自动重连')
+
+    cli._illegal_software = False
+    cli._query_burst_count = 7
+    cli.reconnect = bad_reconnect
+    try:
+        cli.request(cli._send_query, b'pt', b'\x01\x26')
+        raise AssertionError('应抛 QueryRateLimited')
+    except QueryRateLimited:
+        pass
+
+
 def test_recv_msg_resp_priority():
     """有 0x10 应答时优先返回应答, 不被推送抢走。"""
     import queue as _q

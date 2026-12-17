@@ -10,7 +10,7 @@ import argparse
 import sys
 import time
 
-from ths_client import TradeClient
+from ths_client import IllegalSoftwareError, QueryRateLimited, TradeClient
 
 
 def fmt_kv(d, keys):
@@ -55,6 +55,15 @@ def main():
                 o = cli.query_orders(market=mkt)
                 row['委托列名'] = o['columns'][:6]
                 row['委托字段数'] = len(o['fields'])
+            except IllegalSoftwareError as e:
+                # 柜台风控已触发: 继续重连重试只会加重, 停查退出, 等待后人工重登
+                print(f"[{time.strftime('%H:%M:%S')}] 柜台返回“非法软件”({e})，停止查询并退出")
+                break
+            except QueryRateLimited as e:
+                # 本地连续查询上限: 未发送该帧, 等一个轮询间隔后继续 (不重连)
+                print(f"[{time.strftime('%H:%M:%S')}] {e}，等待 {a.interval:.0f}s")
+                time.sleep(a.interval)
+                continue
             except Exception as e:
                 print(f"[{time.strftime('%H:%M:%S')}] 查询异常 {e!r} (自动重连中)")
                 try:

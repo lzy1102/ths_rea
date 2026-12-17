@@ -45,7 +45,23 @@ from . import trade_conn as TC
 from . import parse as _parse
 from . import trade_msg as TM
 
-__all__ = ['TradeClient', 'load_profile', 'parse_kv', 'clean_text']
+__all__ = ['TradeClient', 'load_profile', 'parse_kv', 'clean_text',
+           'QueryRateLimited', 'IllegalSoftwareError']
+
+
+class QueryRateLimited(RuntimeError):
+    """本地连续查询帧上限触发 (未向柜台发送该帧)。
+
+    某些柜台连续发送查询帧 (持仓/委托/成交/资金) 超过 7 次会回 "非法软件";
+    TradeClient 默认在第 8 个连续查询帧发出前抛此异常。等待间隔
+    (query_burst_reset 秒无查询) 或插入一帧非查询业务帧后计数清零。
+    此异常不会被 request() 的自动重连吞掉 (重连重试只会再触发)。"""
+
+
+class IllegalSoftwareError(RuntimeError):
+    """柜台已回 "非法软件" (风控拒绝)。本会话查询随即锁定, 直到重新登录。
+
+    不会回退启动缓存掩盖该状态, 也不会被 request() 自动重连重试。"""
 
 
 def load_profile(path: str = None) -> dict:
@@ -80,6 +96,7 @@ class TradeClient:
                  name: str = '某某某', deptid=None, verinfo: str = None,
                  on_push=None, heartbeat: float = 30.0, push_handling: bool = True,
                  auto_reconnect: bool = True,
+                 max_consecutive_queries: int = 7, query_burst_reset: float = 10.0,
                  host: str = TC.COUNTER_HOST,
                  port: int = TC.COUNTER_PORT, timeout: float = 20.0,
                  hosts: list = None, machine_info: dict = None):
@@ -87,6 +104,11 @@ class TradeClient:
         zjzh: 资金账号 (如 12345678)
         gdzh_sh/gdzh_sz: 沪/深股东号 (沪市A开头如A123456789; 深市数字如0123456789)
         name: 户名 (GBK, 须恰6字节)
+        max_consecutive_queries: 连续查询帧上限 (默认7; 0=关闭本地限流)。
+            某些券商连续发送查询帧 >7 次必回 "非法软件", 故第 8 帧不再发出,
+            改抛 QueryRateLimited。只统计 query_* 接口帧, 不含 bootstrap 回放。
+        query_burst_reset: 两次查询间隔超过该秒数 (默认10; 0=不按时间清零)
+            或插入一帧非查询业务帧 (预检/委托) 后, 连续计数清零。
         """
         self.zjzh = zjzh
         self.gdzh_sh = gdzh_sh
@@ -94,6 +116,13 @@ class TradeClient:
         self.name = name
         self.deptid = deptid          # 营业部ID (None=模板默认1302)
         self.on_push = on_push            # 推送回调 fn(dict)
+        if max_consecutive_queries < 0 or query_burst_reset < 0:
+            raise ValueError('max_consecutive_queries/query_burst_reset 不可为负')
+        self.max_consecutive_queries = max_consecutive_queries
+        self.query_burst_reset = query_burst_reset
+        self._query_burst_count = 0       # 本轮连续发送的查询帧数
+        self._query_last_at = None        # 上一查询帧发送的 monotonic 时刻
+        self._illegal_software = False    # 已收到柜台 "非法软件" 后锁定查询
         self.heartbeat = heartbeat        # 心跳间隔秒 (0=关闭)
         self.push_handling = push_handling  # 是否启动读线程做应答/推送分流
         self.auto_reconnect = auto_reconnect
@@ -174,6 +203,8 @@ class TradeClient:
                                        deptid=self.deptid, verinfo=self.verinfo))
         _machine.patch(pt, info=self.machine_info)   # 设备信息 (配置优先, 否则自采集)
         self.info = self.conn.login(bytes(pt))
+        self._reset_query_burst()                  # 新会话: 连续计数与锁定清零
+        self._illegal_software = False
         self.seq = TM.MsgSeq(2)                    # 登录已用 seq=1
         tick0 = struct.unpack('<I', pt[0x88:0x8c])[0]
         self._tick_base = (tick0, time.monotonic())
@@ -228,9 +259,14 @@ class TradeClient:
         """带自动重连的请求执行: 断线时重连一次并重试。
 
         用法: cli.request(cli.buy_market, '601398', 100)
+
+        QueryRateLimited/IllegalSoftwareError 直接抛出, 不自动重连重试
+        (重连会重新发 bootstrap 查询帧, 只会再次触发柜台风控)。
         """
         try:
             return fn(*args, **kw)
+        except (IllegalSoftwareError, QueryRateLimited):
+            raise
         except (ConnectionError, OSError, TimeoutError, RuntimeError) as e:
             if not self.auto_reconnect:
                 raise
@@ -283,17 +319,29 @@ class TradeClient:
             raise ValueError('未配置股东号: market=%s (沪="2" 深="1")' % market)
         return g
 
-    def _send_recv(self, wire_cmd: bytes, pt: bytes, accept_push: str = None) -> dict:
+    def _reset_query_burst(self) -> None:
+        """清零连续查询计数 (新登录 / 插入非查询帧 / 间隔超时时调用)。"""
+        self._query_burst_count = 0
+        self._query_last_at = None
+
+    def _send_recv(self, wire_cmd: bytes, pt: bytes, accept_push: str = None,
+                   is_query: bool = False) -> dict:
+        if not is_query:
+            # 预检/委托等非查询帧插入后, 查询不再是"连续发送", 柜台计数口径随之打断
+            self._reset_query_burst()
         self.conn.send_msg(wire_cmd, pt, self.info['iv'])
         r = self.conn.recv_msg(accept_push=accept_push)
         if r.get('via_push'):
             # 盘中预检走 0x50 推送通道: 本身就是纯文本, 不要用 clean_text 裁剪
             raw_text = r['plaintext'].decode('gbk', 'replace').replace('\x00', '')
             out = {'type': r['type'], 'plaintext': r['plaintext'], 'text': raw_text,
-                   'via_push': True, 'kv': parse_kv(raw_text)}
+                   'via_push': True, 'kv': parse_kv(raw_text),
+                   'illegal_software': '非法软件' in raw_text}
             return out
         text = clean_text(r['plaintext'])
-        out = {'type': r['type'], 'plaintext': r['plaintext'], 'text': text}
+        out = {'type': r['type'], 'plaintext': r['plaintext'], 'text': text,
+               'illegal_software': ('非法软件' in text or
+                                     '非法软件' in r['plaintext'].decode('gbk', 'replace'))}
         return out
 
     # 行情推送里"最新价"的字节偏移 (float32); 部分记录会漂移, 故另有动态回退
@@ -455,12 +503,45 @@ class TradeClient:
         r['fields'] = d['fields']
         r['count'] = d['count']
         r['stats'] = d['stats']
-        r['ok'] = bool(r['fields'])
+        r['illegal_software'] = bool(r.get('illegal_software') or
+                                     '非法软件' in (r.get('text') or ''))
+        r['ok'] = bool(r['fields']) and not r['illegal_software']
         return r
 
     def _send_query(self, pt: bytes, wire: bytes) -> dict:
-        """发送查询报文并解析应答 (统一出口)。"""
-        return self._parse_query_resp(self._send_recv(wire, pt))
+        """发送查询报文并解析应答 (统一出口, 连续查询帧防护在此)。
+
+        某些券商连续发送查询帧 >7 次必回 "非法软件": 本地在第 8 个连续
+        查询帧发出前抛 QueryRateLimited (该帧不发送); 柜台若已回
+        "非法软件", 锁定本会话查询并抛 IllegalSoftwareError (不再回退
+        启动缓存掩盖风控)。计数按间隔超时 (query_burst_reset) 或插入
+        非查询帧清零; max_consecutive_queries=0 仅关闭本地上限, 锁定不变。
+        """
+        if self._illegal_software:
+            raise IllegalSoftwareError(
+                '本会话已收到柜台“非法软件”应答，查询已锁定：请停止连续查询，'
+                '等待后重新登录（reconnect/login）再查')
+        limit = self.max_consecutive_queries
+        if limit:
+            now = time.monotonic()
+            if self._query_last_at is None or (
+                    self.query_burst_reset > 0 and
+                    now - self._query_last_at > self.query_burst_reset):
+                self._query_burst_count = 0
+            if self._query_burst_count >= limit:
+                raise QueryRateLimited(
+                    '已连续发送 %d 次查询帧：为避免柜台返回“非法软件”，'
+                    '请等待 %ss 无查询后再查，或插入一帧预检/委托'
+                    % (self._query_burst_count, self.query_burst_reset))
+            self._query_burst_count += 1
+            self._query_last_at = now
+        r = self._parse_query_resp(self._send_recv(wire, pt, is_query=True))
+        if r.get('illegal_software'):
+            self._illegal_software = True
+            raise IllegalSoftwareError(
+                '柜台返回“非法软件”（连续查询触发）：本会话查询已锁定，'
+                '请停止连续查询，等待后重新登录（reconnect/login）再查')
+        return r
 
     def _tpl_query(self, tpl_code: str, market: str, *, date: str = None,
                    page_roll: int = None, dataid: str = None, menuid: int = None,
